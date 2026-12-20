@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="hi"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PayStar</title>
+<style>
+:root{--purple:#5f18b7;--light:#f4effb;--line:#e9e3ef;--muted:#766d80;--green:#16834a}
+body{margin:0;background:#f5f4f7;font-family:system-ui,-apple-system,sans-serif;color:#20172b}
+.app{max-width:480px;margin:auto;min-height:100vh;background:#fff;padding-bottom:80px}
+header{background:var(--purple);color:#fff;padding:16px 18px;display:flex;justify-content:space-between;align-items:center}
+.brand{font-weight:850;font-size:22px}.brand span{color:#f8d76b}
+#who{font-size:12px;opacity:.9}
+.box{padding:20px}.hidden{display:none}
+label{font-weight:700;font-size:13px}
+input{width:100%;box-sizing:border-box;padding:13px;border:1px solid #dcd4e5;border-radius:12px;margin:7px 0 14px;font:inherit}
+button.primary{width:100%;border:0;background:var(--purple);color:#fff;padding:14px;border-radius:12px;font:inherit;font-weight:800;cursor:pointer}
+button.link{background:none;border:0;color:var(--purple);font:inherit;font-weight:700;cursor:pointer;padding:8px 0}
+#msg{margin:0 20px;font-size:14px;line-height:1.5}.ok{color:var(--green)}.bad{color:#c04b43}
+.item{display:flex;justify-content:space-between;gap:10px;padding:13px 0;border-bottom:1px solid var(--line)}
+.item small{display:block;color:var(--muted);margin-top:3px}.amt{font-weight:800;text-align:right}
+.st{font-size:11px;font-weight:800;text-transform:uppercase}.paid{color:var(--green)}.failed{color:#c04b43}.created{color:#a77a14}
+nav{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:min(480px,100%);background:#fff;border-top:1px solid var(--line);display:flex}
+nav button{flex:1;border:0;background:none;padding:16px;font:inherit;font-weight:700;color:var(--muted);cursor:pointer}
+nav button.on{color:var(--purple)}
+</style></head><body><div class="app">
+<header><div class="brand">Pay<span>Star</span></div><div id="who"></div></header>
+<div id="msg"></div>
+
+<div id="vAuth" class="box">
+ <h2 id="authTitle" style="margin-top:0">Login</h2>
+ <div id="nameRow" class="hidden"><label>Naam</label><input id="name" autocomplete="name"></div>
+ <label>Email</label><input id="email" type="email" autocomplete="email">
+ <label>Password</label><input id="password" type="password" autocomplete="current-password" placeholder="kam se kam 8 akshar">
+ <button class="primary" id="authBtn">Login</button>
+ <button class="link" id="toggle">Naya account banayein</button>
+</div>
+
+<div id="vPay" class="box hidden">
+ <h2 style="margin-top:0">Payment karein</h2>
+ <label>Rakam (₹)</label><input id="amount" type="number" min="1" max="50000" placeholder="jaise 100">
+ <label>Note (optional)</label><input id="note" maxlength="100" placeholder="Kis liye payment hai">
+ <button class="primary" id="pay">Pay with UPI / Card</button>
+</div>
+
+<div id="vHist" class="box hidden">
+ <h2 style="margin-top:0">Payment History</h2>
+ <div id="list"></div>
+</div>
+
+<nav id="nav" class="hidden">
+ <button id="nPay" class="on">Pay</button><button id="nHist">History</button><button id="nOut">Logout</button>
+</nav>
+</div>
+<script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+let signup=false;
+function msg(t,c){$('msg').textContent=t||'';$('msg').className=c||''}
+async function api(p,body){
+  const r=await fetch('/api/'+p,{method:body?'POST':'GET',headers:{'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
+  let j={};try{j=await r.json()}catch(e){}
+  return {ok:r.ok,j};
+}
+function view(v){
+  ['vAuth','vPay','vHist'].forEach(x=>$(x).classList.add('hidden'));
+  $(v).classList.remove('hidden');
+  $('nPay').className=v==='vPay'?'on':'';$('nHist').className=v==='vHist'?'on':'';
+  msg('');
+}
+function loggedIn(u){$('who').textContent=u.name;$('nav').classList.remove('hidden');view('vPay')}
+$('toggle').onclick=()=>{
+  signup=!signup;
+  $('authTitle').textContent=signup?'Naya account':'Login';
+  $('authBtn').textContent=signup?'Account banayein':'Login';
+  $('toggle').textContent=signup?'Pehle se account hai? Login':'Naya account banayein';
+  $('nameRow').classList.toggle('hidden',!signup);
+};
+$('authBtn').onclick=async()=>{
+  const body={email:$('email').value,password:$('password').value};
+  if(signup)body.name=$('name').value;
+  const {ok,j}=await api(signup?'signup':'login',body);
+  ok?loggedIn(j):msg(j.error||'Kuch gadbad hui','bad');
+};
+$('nPay').onclick=()=>view('vPay');
+$('nHist').onclick=async()=>{
+  view('vHist');
+  const {ok,j}=await api('payments');
+  const list=$('list');list.textContent='';
+  if(!ok||!j.length){list.textContent='Abhi koi payment nahi.';return}
+  j.forEach(p=>{
+    const row=document.createElement('div');row.className='item';
+    const l=document.createElement('div');
+    const t=document.createElement('strong');t.textContent=p.note||'Payment';
+    const s=document.createElement('small');s.textContent=new Date(p.createdAt).toLocaleString('en-IN')+(p.paymentId?' • '+p.paymentId:'');
+    l.append(t,s);
+    const r=document.createElement('div');r.className='amt';
+    r.textContent='₹ '+(p.amount/100).toLocaleString('en-IN',{minimumFractionDigits:2});
+    const st=document.createElement('div');st.className='st '+p.status;st.textContent=p.status;
+    r.append(st);row.append(l,r);list.append(row);
+  });
+};
+$('nOut').onclick=async()=>{await api('logout',{});$('nav').classList.add('hidden');$('who').textContent='';view('vAuth')};
+$('pay').onclick=async()=>{
+  const amount=Number($('amount').value);
+  if(!amount||amount<1)return msg('Sahi rakam daalein','bad');
+  msg('Order ban raha hai...');
+  const {ok,j}=await api('order',{amount,note:$('note').value});
+  if(!ok)return msg(j.error||'Error','bad');
+  new Razorpay({
+    key:j.key,amount:j.amount,currency:'INR',order_id:j.orderId,name:'PayStar',
+    theme:{color:'#5f18b7'},
+    handler:async resp=>{
+      const v=await api('verify',resp);
+      v.j.verified?msg('Payment safal ✓ ID: '+resp.razorpay_payment_id,'ok'):msg('Payment verify nahi hui','bad');
+      $('amount').value='';$('note').value='';
+    },
+    modal:{ondismiss:()=>msg('Payment cancel hui','bad')}
+  }).open();
+};
+(async()=>{const {ok,j}=await api('me');ok?loggedIn(j):view('vAuth')})();
+</script></body></html>
